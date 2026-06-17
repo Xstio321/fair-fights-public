@@ -1,6 +1,6 @@
 """
-ELO Rating Calculator für DAoC Fair Fights
-Berechnet ELO Ratings für alle Spieler basierend auf 1v1 Fights.
+ELO Rating Calculator for DAoC Fair Fights
+Calculates ELO ratings for all players based on 1v1 fights.
 """
 
 import sqlite3
@@ -33,8 +33,8 @@ def load_podium():
 def save_podium(podium):
     with open(PODIUM_PATH, "w") as f:
         json.dump(podium, f, separators=(",", ":"))
-K_NEW        = 32   # K-Faktor für Spieler < 30 Fights
-K_STABLE     = 16   # K-Faktor für Spieler >= 30 Fights
+K_NEW        = 32   # K-factor for players with < 30 fights
+K_STABLE     = 16   # K-factor for players with >= 30 fights
 
 CLASSES = {
     1:"Paladin",2:"Armsman",3:"Scout",4:"Minstrel",5:"Theurgist",
@@ -125,9 +125,9 @@ def calculate_elo(con, reset=False):
     if reset:
         con.execute("DELETE FROM elo_ratings")
         con.commit()
-        print("  ELO Tabelle zurückgesetzt.")
+        print("  ELO table reset.")
 
-    # Alle 1v1 Fights chronologisch laden
+    # Load all 1v1 fights chronologically
     fights = con.execute("""
         SELECT
             f.id,
@@ -148,7 +148,7 @@ def calculate_elo(con, reset=False):
         ORDER BY f.started_at ASC
     """).fetchall()
 
-    # Ratings Dict
+    # Ratings dict
     ratings = {}
     fights_count = {}
     wins_count = {}
@@ -157,7 +157,7 @@ def calculate_elo(con, reset=False):
     last_fight = {}
     class_ids = {}
     realm_pts = {}
-    fight_history = {}  # name -> list of fights (neueste zuerst, max 200)
+    fight_history = {}  # name -> list of fights (newest first, max 200)
 
     def get_rating(name):
         return ratings.get(name, START_RATING)
@@ -202,7 +202,7 @@ def calculate_elo(con, reset=False):
         if w_rp:    realm_pts[winner] = w_rp
         if l_rp:    realm_pts[loser]  = l_rp
 
-        # Fight History aufzeichnen
+        # Record fight history
         w_entry = {
             "date":       started_at,
             "opponent":   loser,
@@ -230,7 +230,7 @@ def calculate_elo(con, reset=False):
 
         processed += 1
 
-    # In DB speichern
+    # Save to DB
     for name, rating in ratings.items():
         con.execute("""
             INSERT INTO elo_ratings (name, rating, fights, wins, losses, peak_rating, last_fight, class_id, realm_pts)
@@ -257,7 +257,7 @@ def calculate_elo(con, reset=False):
         ))
 
     con.commit()
-    print(f"  ✓ ELO berechnet: {processed} Fights, {len(ratings)} Spieler")
+    print(f"  ✓ ELO calculated: {processed} fights, {len(ratings)} players")
     return ratings, fight_history
 
 
@@ -290,7 +290,7 @@ def export_ranking(con, fight_history=None, push=True):
             "last_fight": last,
         })
 
-    # Letztes Podium laden
+    # Load latest podium
     podium = load_podium()
     last_month = sorted(podium.keys())[-1] if podium else None
     last_month_podium = podium.get(last_month, []) if last_month else []
@@ -306,16 +306,16 @@ def export_ranking(con, fight_history=None, push=True):
     with open(JSON_PATH, "w") as f:
         json.dump(data, f, separators=(",", ":"))
 
-    print(f"  ✓ ranking.json geschrieben ({len(ranking)} Spieler)")
+    print(f"  ✓ ranking.json written ({len(ranking)} players)")
 
-    # fight_history.json schreiben (neueste zuerst)
+    # Write fight_history.json (newest first)
     if fight_history:
         history_out = {}
         for name, fights in fight_history.items():
-            history_out[name] = list(reversed(fights))  # neueste zuerst
+            history_out[name] = list(reversed(fights))  # newest first
         with open("fight_history.json", "w") as f:
             json.dump(history_out, f, separators=(",", ":"))
-        print(f"  ✓ fight_history.json geschrieben ({len(history_out)} Spieler)")
+        print(f"  ✓ fight_history.json written ({len(history_out)} players)")
 
     if push:
         try:
@@ -326,21 +326,21 @@ def export_ranking(con, fight_history=None, push=True):
             subprocess.run(["git", "add"] + files, check=True)
             subprocess.run(["git", "commit", "-m", "update ranking"], check=True)
             subprocess.run(["git", "push"], check=True)
-            print("  ✓ GitHub Push erfolgreich")
+            print("  ✓ GitHub push successful")
         except subprocess.CalledProcessError as e:
-            print(f"  ⚠ Git Push fehlgeschlagen: {e}")
+            print(f"  ⚠ Git push failed: {e}")
 
 
 def run(reset=False, push=True):
     con = sqlite3.connect(DB_PATH)
     init_elo_table(con)
 
-    # Auto-Reset am 1. des Monats
+    # Auto-reset on the 1st of the month
     now = datetime.now(timezone.utc)
     is_first_of_month = now.day == 1
 
     if is_first_of_month and not reset:
-        # Podium des Vormonats speichern bevor Reset
+        # Save previous month's podium before reset
         rows = con.execute("""
             SELECT name, rating, class_id, realm_pts
             FROM elo_ratings WHERE fights >= 5
@@ -349,7 +349,7 @@ def run(reset=False, push=True):
         if rows:
             podium = load_podium()
             month_key = now.strftime("%Y-%m")
-            # Vormonat
+            # Previous month
             if now.month == 1:
                 prev_month = f"{now.year-1}-12"
             else:
@@ -360,9 +360,9 @@ def run(reset=False, push=True):
                 for r in rows
             ]
             save_podium(podium)
-            print(f"  ✓ Podium für {prev_month} gespeichert")
+            print(f"  ✓ Podium for {prev_month} saved")
         reset = True
-        print("  → Erster des Monats: ELO wird zurückgesetzt")
+        print("  → First of the month: resetting ELO")
 
     _, fight_history = calculate_elo(con, reset=reset)
     export_ranking(con, fight_history=fight_history, push=push)
@@ -372,7 +372,7 @@ def run(reset=False, push=True):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="ELO Rating Calculator")
-    parser.add_argument("--reset",    action="store_true", help="ELO neu berechnen")
-    parser.add_argument("--no-push",  action="store_true", help="Kein Git Push")
+    parser.add_argument("--reset",    action="store_true", help="Recalculate ELO from scratch")
+    parser.add_argument("--no-push",  action="store_true", help="Don't push to Git")
     args = parser.parse_args()
     run(reset=args.reset, push=not args.no_push)
