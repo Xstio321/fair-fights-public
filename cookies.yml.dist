@@ -1,0 +1,5 @@
+# Copy this file to cookies.yml and fill in your own session cookies
+# (copy once from your browser). cookies.yml is gitignored so you
+# won't accidentally commit your session.
+eden_daoc_sid: YOUR_SESSION_ID_HERE
+eden_daoc_u: YOUR_USER_ID_HERE

@@ -13,6 +13,8 @@ import requests
 import sqlite3
 import time
 import logging
+import yaml
+from pathlib import Path
 from datetime import datetime, timezone
 
 logging.basicConfig(
@@ -30,11 +32,21 @@ DETAIL_URL = f"{BASE_URL}/fghts/fight.php?"
 DB_PATH    = "fights.db"
 POLL_INTERVAL = 300  # Sekunden zwischen Abfragen (5 Minuten)
 
-# Session-Cookies (einmalig aus dem Browser kopieren)
-COOKIES = {
-    "eden_daoc_sid": "YOUR_SESSION_ID_HERE",
-    "eden_daoc_u":   "YOUR_USER_ID_HERE",
-}
+# Session cookies: see cookies.yml.dist (copy it to cookies.yml
+# and fill in your own values from the browser)
+COOKIES_PATH = Path(__file__).parent / "cookies.yml"
+
+
+def load_cookies(path: Path) -> dict:
+    if not path.exists():
+        raise FileNotFoundError(
+            f"{path} not found. Copy cookies.yml.dist to {path.name} and fill in your session cookies."
+        )
+    with open(path) as f:
+        return yaml.safe_load(f)
+
+
+COOKIES = load_cookies(COOKIES_PATH)
 
 HEADERS = {
     "X-Herald-Api":      "minified",
