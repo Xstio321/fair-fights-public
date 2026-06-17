@@ -1,12 +1,12 @@
 """
 DAoC Fair Fight Fetcher
-Holt automatisch alle neuen Fights vom Server und speichert sie in SQLite.
+Automatically fetches all new fights from the server and stores them in SQLite.
 
-Endpoints (aus fights.js reverse-engineered):
-  Fight-Liste: GET /hrald/proxy.php?fights/list
-  1v1 Filter:  GET /hrald/proxy.php?fights/list?min=1&max=1
-  Nach Spieler: GET /hrald/proxy.php?fights/player/{name}
-  Fight-Detail: GET /fghts/fight.php?{id}
+Endpoints (reverse-engineered from fights.js):
+  Fight list:    GET /hrald/proxy.php?fights/list
+  1v1 filter:    GET /hrald/proxy.php?fights/list?min=1&max=1
+  By player:     GET /hrald/proxy.php?fights/player/{name}
+  Fight detail:  GET /fghts/fight.php?{id}
 """
 
 import requests
@@ -22,15 +22,15 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 # ──────────────────────────────────────────────
-# KONFIGURATION
+# CONFIGURATION
 # ──────────────────────────────────────────────
 BASE_URL   = "https://eden-daoc.net"
 LIST_URL   = f"{BASE_URL}/hrald/proxy.php?fights/list"
 DETAIL_URL = f"{BASE_URL}/fghts/fight.php?"
 DB_PATH    = "fights.db"
-POLL_INTERVAL = 300  # Sekunden zwischen Abfragen (5 Minuten)
+POLL_INTERVAL = 300  # seconds between polls (5 minutes)
 
-# Session-Cookies (einmalig aus dem Browser kopieren)
+# Session cookies (copy once from the browser)
 COOKIES = {
     "eden_daoc_sid": "YOUR_SESSION_ID_HERE",
     "eden_daoc_u":   "YOUR_USER_ID_HERE",
@@ -45,7 +45,7 @@ HEADERS = {
 }
 
 # ──────────────────────────────────────────────
-# DATENBANK
+# DATABASE
 # ──────────────────────────────────────────────
 def init_db(db_path: str) -> sqlite3.Connection:
     con = sqlite3.connect(db_path)
@@ -91,7 +91,7 @@ def init_db(db_path: str) -> sqlite3.Connection:
 
 
 # ──────────────────────────────────────────────
-# API-AUFRUFE
+# API CALLS
 # ──────────────────────────────────────────────
 def make_session() -> requests.Session:
     s = requests.Session()
@@ -114,7 +114,7 @@ def fetch_fight_list(session: requests.Session, min_size=1, max_size=8) -> list:
     r = session.get(url, timeout=15)
 
     if r.status_code == 403:
-        raise Exception("HTTP 403 - Session abgelaufen")
+        raise Exception("HTTP 403 - session expired")
 
     r.raise_for_status()
     data = r.json()
@@ -136,14 +136,14 @@ def fetch_fight_detail(session: requests.Session, fight_id: str):
 
     r = session.get(url, timeout=15)
     if r.status_code == 404:
-        log.warning(f"Fight {fight_id} nicht gefunden (404)")
+        log.warning(f"Fight {fight_id} not found (404)")
         return None
     r.raise_for_status()
     return r.json()
 
 
 # ──────────────────────────────────────────────
-# DATEN PARSEN & SPEICHERN
+# PARSE & STORE DATA
 # ──────────────────────────────────────────────
 def race_to_realm(race_id: int) -> int:
     alb = {1, 2, 3, 4, 13, 16}
@@ -156,14 +156,14 @@ def race_to_realm(race_id: int) -> int:
 
 
 def determine_winner(fight: dict) -> tuple:
-    """Verlierer hat deaths > 0, Gewinner hat deaths = 0."""
+    """Loser has deaths > 0, winner has deaths = 0."""
     deaths_a = sum(p.get("s", {}).get("d", 0) for p in fight["a"].get("p", []))
     deaths_b = sum(p.get("s", {}).get("d", 0) for p in fight["b"].get("p", []))
     if deaths_b > deaths_a:
         return "a", "b"
     if deaths_a > deaths_b:
         return "b", "a"
-    return "a", "b"  # Fallback (unentschieden)
+    return "a", "b"  # fallback (tie)
 
 
 def save_fight(con: sqlite3.Connection, fight: dict) -> bool:
@@ -236,7 +236,7 @@ def save_fight(con: sqlite3.Connection, fight: dict) -> bool:
 
 
 # ──────────────────────────────────────────────
-# HAUPTSCHLEIFE
+# MAIN LOOP
 # ──────────────────────────────────────────────
 def run_once(session: requests.Session, con: sqlite3.Connection, only_1v1=True):
     min_s = 1
@@ -246,10 +246,10 @@ def run_once(session: requests.Session, con: sqlite3.Connection, only_1v1=True):
     try:
         fights_summary = fetch_fight_list(session, min_size=min_s, max_size=max_s)
     except Exception as e:
-        log.error(f"Fehler beim Listenabruf: {e}")
+        log.error(f"Error fetching list: {e}")
         return
 
-    log.info(f"  → {len(fights_summary)} Fights in der Liste")
+    log.info(f"  → {len(fights_summary)} fights in the list")
 
     new_count = 0
     for summary in fights_summary:
@@ -265,7 +265,7 @@ def run_once(session: requests.Session, con: sqlite3.Connection, only_1v1=True):
             detail = fetch_fight_detail(session, fight_id)
             time.sleep(0.5)
         except Exception as e:
-            log.warning(f"  Fehler bei Fight {fight_id}: {e}")
+            log.warning(f"  Error on fight {fight_id}: {e}")
             continue
 
         if not detail:
@@ -273,11 +273,11 @@ def run_once(session: requests.Session, con: sqlite3.Connection, only_1v1=True):
 
         if save_fight(con, detail):
             new_count += 1
-            log.info(f"  ✓ Neuer Fight gespeichert: {fight_id}")
+            log.info(f"  ✓ New fight saved: {fight_id}")
 
-    log.info(f"Durchlauf fertig. {new_count} neue Fights gespeichert.")
+    log.info(f"Run finished. {new_count} new fights saved.")
 
-    # Automatisch exportieren und pushen
+    # Automatically export and push
     import subprocess
     subprocess.run(["python", "export_json.py"], check=False)
     subprocess.run(["python", "elo_calculator.py"], check=False)
@@ -287,14 +287,14 @@ def run_loop(only_1v1=True):
     session = make_session()
     con     = init_db(DB_PATH)
 
-    log.info(f"Fight Fetcher gestartet. Polling alle {POLL_INTERVAL}s.")
+    log.info(f"Fight fetcher started. Polling every {POLL_INTERVAL}s.")
     while True:
         try:
             run_once(session, con, only_1v1=only_1v1)
         except Exception as e:
-            log.error(f"Unerwarteter Fehler: {e}", exc_info=True)
+            log.error(f"Unexpected error: {e}", exc_info=True)
 
-        log.info(f"Warte {POLL_INTERVAL}s bis zum nächsten Durchlauf...")
+        log.info(f"Waiting {POLL_INTERVAL}s until next run...")
         time.sleep(POLL_INTERVAL)
 
 
@@ -304,14 +304,14 @@ def run_loop(only_1v1=True):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="DAoC Fight Fetcher")
-    parser.add_argument("--once",    action="store_true", help="Nur einmal fetchen, keine Schleife")
-    parser.add_argument("--all",     action="store_true", help="Alle Größen (nicht nur 1v1)")
-    parser.add_argument("--init-db", action="store_true", help="Nur DB initialisieren")
+    parser.add_argument("--once",    action="store_true", help="Fetch once only, no loop")
+    parser.add_argument("--all",     action="store_true", help="All sizes (not just 1v1)")
+    parser.add_argument("--init-db", action="store_true", help="Only initialize the DB")
     args = parser.parse_args()
 
     if args.init_db:
         con = init_db(DB_PATH)
-        log.info(f"Datenbank initialisiert: {DB_PATH}")
+        log.info(f"Database initialized: {DB_PATH}")
     elif args.once:
         session = make_session()
         con     = init_db(DB_PATH)
